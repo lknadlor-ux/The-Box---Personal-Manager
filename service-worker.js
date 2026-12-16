@@ -1,13 +1,13 @@
-const CACHE_NAME = "the-box-waiting-on-1";
+const CACHE_NAME = "the-box-workspace-sync-status-1";
 
 const APP_FILES = [
   "./",
   "./index.html",
-  "./style.css?v=waiting-on-1",
+  "./style.css?v=workspace-sync-status-1",
   "./crimson-silk.webp",
   "./config.js",
-  "./cloud.js?v=waiting-on-1",
-  "./app.js?v=waiting-on-1",
+  "./cloud.js?v=workspace-sync-status-1",
+  "./app.js?v=workspace-sync-status-1",
   "./manifest.json"
 ];
 

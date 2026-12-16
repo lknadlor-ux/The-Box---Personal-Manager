@@ -17528,7 +17528,7 @@ $("workspaceRefresh").addEventListener("click", async event => {
   try {
     const result = await window.BoxCloud.refreshTasksAndNotes();
     if (result.error) throw result.error;
-    showToast("Tasks and notes are up to date.");
+    showToast(result.pending ? "Tasks or notes still waiting to sync." : "Tasks and notes are up to date.");
   } catch {
     showToast("Couldn’t refresh tasks and notes. Check your connection and try again.");
   } finally {

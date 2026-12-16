@@ -108,6 +108,65 @@ window.BoxCloud = (() => {
   let workspaceChain = Promise.resolve();
   let workspaceTimer;
   let lastTaskSnapshot = "";
+  let workspaceSyncEpoch = 0;
+  let workspaceSyncActive = false;
+  let workspaceSyncFailed = false;
+  let workspaceSyncedAt = null;
+
+  function hasPendingWorkspaceChanges(owner) {
+    try {
+      const previousOwner = localStorage.getItem(OWNER);
+      const taskChanges = JSON.parse(localStorage.getItem(taskQueueKey(owner)) || "[]");
+      const guestChanges = !previousOwner && JSON.parse(localStorage.getItem(taskQueueKey("local")) || "[]");
+      return !Array.isArray(taskChanges) || taskChanges.length > 0 ||
+        Boolean(guestChanges && (!Array.isArray(guestChanges) || guestChanges.length)) ||
+        localStorage.getItem(PENDING) === "1";
+    } catch {
+      // Unreadable queue state is not confirmation of a successful sync.
+      return true;
+    }
+  }
+
+  function renderWorkspaceSyncStatus() {
+    const badge = document.getElementById("workspaceSyncStatus");
+    if (!badge) return;
+    const owner = session?.user?.id;
+    const pending = owner && hasPendingWorkspaceChanges(owner);
+    let [label, compact, detail] = ["Local only", "Local", "Sign in to sync tasks and notes across devices."];
+    if (owner) {
+      if (navigator.onLine === false) {
+        [label, compact, detail] = ["Offline", "Offline", "Tasks and notes cannot sync until you reconnect."];
+      } else if (workspaceSyncActive) {
+        [label, compact, detail] = ["Syncing…", "Syncing", "Checking tasks and notes with the cloud."];
+      } else if (workspaceSyncFailed) {
+        [label, compact, detail] = ["Sync failed", "Retry", "Tasks and notes could not sync. Use Refresh to retry."];
+      } else if (pending) {
+        [label, compact, detail] = ["Waiting to sync", "Pending", "Tasks or notes have changes that the cloud has not confirmed."];
+      } else if (workspaceSyncedAt !== null) {
+        const at = new Date(workspaceSyncedAt);
+        const time = at.toLocaleTimeString("en-PH", {hour: "numeric", minute: "2-digit"});
+        label = "Synced at " + time;
+        compact = at.toLocaleTimeString("en-PH", {hour: "2-digit", minute: "2-digit", hour12: false});
+        detail = "Tasks and notes last confirmed on " + at.toLocaleString("en-PH") + ".";
+      } else {
+        [label, compact, detail] = ["Not synced yet", "Pending", "Waiting for the first successful tasks and notes sync."];
+      }
+    }
+    const wide = badge.querySelector(".workspace-sync-wide");
+    const narrow = badge.querySelector(".workspace-sync-compact");
+    if (wide.textContent !== label) wide.textContent = label;
+    if (narrow.textContent !== compact) narrow.textContent = compact;
+    badge.title = detail;
+  }
+
+  function resetWorkspaceSyncStatus() {
+    workspaceSyncEpoch++;
+    workspaceSyncActive = false;
+    workspaceSyncFailed = false;
+    workspaceSyncedAt = null;
+    renderWorkspaceSyncStatus();
+  }
+
 
   function taskQueueKey(owner) {
     return "theBoxTaskChanges:" + owner;
@@ -214,18 +273,34 @@ window.BoxCloud = (() => {
 
   function syncWorkspace(bootstrap = false) {
     const owner = session?.user?.id;
-    if (!owner) return Promise.resolve({error: null});
+    const epoch = workspaceSyncEpoch;
+    const isCurrent = () => session?.user?.id === owner && workspaceSyncEpoch === epoch;
+    if (!owner) return Promise.resolve({error: null, pending: true});
     workspaceChain = workspaceChain.catch(() => {}).then(async () => {
-      if (session?.user?.id !== owner) return {error: null};
-      const results = await Promise.allSettled([syncTasks(owner, bootstrap), syncNotes(owner, bootstrap)]);
-      const failure = results.find(result => result.status === "rejected");
-      if (session?.user?.id === owner) emit(failure ? "error" : "online", failure ? "Sync pending" : "Synced");
-      return {error: failure?.reason || null};
+      if (!isCurrent()) return {error: null, pending: true};
+      workspaceSyncActive = true;
+      renderWorkspaceSyncStatus();
+      try {
+        const results = await Promise.allSettled([syncTasks(owner, bootstrap), syncNotes(owner, bootstrap)]);
+        if (!isCurrent()) return {error: null, pending: true};
+        const failure = results.find(result => result.status === "rejected");
+        const pending = hasPendingWorkspaceChanges(owner);
+        workspaceSyncFailed = Boolean(failure);
+        if (!failure && !pending && navigator.onLine !== false) workspaceSyncedAt = Date.now();
+        emit(failure ? "error" : "online", failure || pending ? "Sync pending" : "Synced");
+        return {error: failure?.reason || null, pending: pending || navigator.onLine === false};
+      } finally {
+        if (isCurrent()) {
+          workspaceSyncActive = false;
+          renderWorkspaceSyncStatus();
+        }
+      }
     });
     return workspaceChain;
   }
 
   function queueWorkspaceSync() {
+    renderWorkspaceSyncStatus();
     clearTimeout(workspaceTimer);
     workspaceTimer = setTimeout(() => syncWorkspace(), 450);
   }
@@ -1089,18 +1164,23 @@ window.BoxCloud = (() => {
 
   async function start() {
     if (!client) {
+      renderWorkspaceSyncStatus();
       emit("offline", "Local");
       return { session: null };
     }
 
     const { data } = await client.auth.getSession();
     session = data.session;
+    resetWorkspaceSyncStatus();
     emit(session ? "online" : "offline", session ? "Connected" : "Sign in");
 
     client.auth.onAuthStateChange((_event, nextSession) => {
       const changed = session?.user?.id !== nextSession?.user?.id;
       session = nextSession;
-      if (changed) lastTaskSnapshot = "";
+      if (changed) {
+        lastTaskSnapshot = "";
+        resetWorkspaceSyncStatus();
+      }
       setTimeout(() => {
         if (session !== nextSession) return;
         emit(session ? "online" : "offline", session ? "Connected" : "Sign in");
@@ -1116,6 +1196,10 @@ window.BoxCloud = (() => {
   }
 
   window.addEventListener("online", queueWorkspaceSync);
+  window.addEventListener("offline", renderWorkspaceSyncStatus);
+  window.addEventListener("storage", event => {
+    if (event.key === PENDING || event.key?.startsWith("theBoxTaskChanges:")) renderWorkspaceSyncStatus();
+  });
   window.addEventListener("focus", queueWorkspaceSync);
   document.addEventListener("visibilitychange", () => {
     if (!document.hidden) queueWorkspaceSync();

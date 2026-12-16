@@ -72,7 +72,20 @@
     })();
   </script>
 <link href="manifest.json" rel="manifest"/>
-<link href="style.css?v=waiting-on-1" rel="stylesheet"/>
+<link href="style.css?v=workspace-sync-status-1" rel="stylesheet"/>
+<style>
+.workspace-sync-group { display: inline-flex; align-items: center; gap: 6px; flex: none; }
+#workspaceSyncStatus { color: var(--text); font-size: .75rem; white-space: nowrap; }
+.workspace-sync-compact { display: none; }
+html.phone-ui .workspace-sync-group { position: relative; }
+html.phone-ui .workspace-sync-group #workspaceRefresh { padding-bottom: 11px; }
+html.phone-ui #workspaceSyncStatus {
+  position: absolute; left: 50%; bottom: 5px; transform: translateX(-50%);
+  font-size: 9px; line-height: 1; pointer-events: none;
+}
+html.phone-ui .workspace-sync-wide { display: none; }
+html.phone-ui .workspace-sync-compact { display: inline; }
+</style>
 </head>
 <body>
 <div class="desktop-shell">
@@ -100,7 +113,10 @@
 <div class="cloud-status offline" id="cloudStatus" title="Cloud status">
 <span></span><strong>Local</strong>
 </div>
-<button type="button" class="topbar-button" id="workspaceRefresh" aria-label="Refresh tasks and notes" title="Refresh tasks and notes">↻</button>
+<div class="workspace-sync-group">
+<button type="button" class="topbar-button" id="workspaceRefresh" aria-label="Refresh tasks and notes" aria-describedby="workspaceSyncStatus" title="Refresh tasks and notes">↻</button>
+<span id="workspaceSyncStatus" title="Sign in to sync tasks and notes across devices."><span class="workspace-sync-wide">Local only</span><span class="workspace-sync-compact">Local</span></span>
+</div>
 <button type="button" class="topbar-button" id="workspaceSettings" aria-label="Open settings" title="Settings" aria-haspopup="dialog" aria-controls="workspacePreferences">⚙</button>
 <button aria-label="Toggle theme" class="topbar-button" id="themeButton">☾</button>
 <button aria-label="Enter full screen" class="topbar-button fullscreen-topbar-button" id="fullscreenButton" title="Full screen" type="button">⛶</button>
@@ -3832,7 +3848,7 @@ Photos stay on this device in browser storage. The slideshow loads only the curr
 <div aria-live="polite" id="toast" role="status"></div>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="config.js"></script>
-<script src="cloud.js?v=waiting-on-1"></script>
-<script src="app.js?v=waiting-on-1"></script>
+<script src="cloud.js?v=workspace-sync-status-1"></script>
+<script src="app.js?v=workspace-sync-status-1"></script>
 </body>
 </html>
