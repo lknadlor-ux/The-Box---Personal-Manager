@@ -25620,3 +25620,19 @@ html.phone-ui #themeButton { display: none; }
 
 .home-upcoming-title { margin: 12px 0 0; font-size: 1.05em; }
 #windowsHome #homeUpcomingTasks { margin-top: 8px; }
+
+#taskModalFollowUpField.hidden { display: none; }
+#windowsHome .home-waiting-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 10px;
+  align-items: center;
+}
+#windowsHome .home-waiting-row button {
+  color: inherit;
+  background: transparent;
+  border: 1px solid currentColor;
+  border-radius: 6px;
+  padding: .2em .4em;
+  cursor: pointer;
+}

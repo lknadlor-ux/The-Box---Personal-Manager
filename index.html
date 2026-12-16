@@ -72,7 +72,7 @@
     })();
   </script>
 <link href="manifest.json" rel="manifest"/>
-<link href="style.css?v=upcoming-dates-1" rel="stylesheet"/>
+<link href="style.css?v=waiting-on-1" rel="stylesheet"/>
 </head>
 <body>
 <div class="desktop-shell">
@@ -609,6 +609,7 @@ Dark mode uses the Crimson Nebula background. Light mode keeps the clean light s
 <div class="filter-group">
 <button class="filter active" data-filter="all">All</button>
 <button class="filter" data-filter="open">Open</button>
+<button class="filter" data-filter="waiting">Waiting On</button>
 <button class="filter" data-filter="done">Done</button>
 </div>
 <div aria-label="Task view" class="task-view-switch">
@@ -3538,13 +3539,17 @@ Photos stay on this device in browser storage. The slideshow loads only the curr
           <select id="taskModalStatus">
 <option value="todo">To Do</option>
 <option value="in-progress">In Progress</option>
-<option value="waiting">Waiting</option>
+<option value="waiting">Waiting On</option>
 <option value="done">Done</option>
 </select>
 </label>
 <label class="task-field">
           Due date <small>Optional</small>
 <input id="taskModalDueDate" type="date"/>
+</label>
+<label class="task-field hidden" id="taskModalFollowUpField">
+          Follow-up date <small>When to check back</small>
+<input id="taskModalFollowUpDate" type="date" disabled/>
 </label>
 <label class="task-field">
           Project <small>Optional</small>
@@ -3827,7 +3832,7 @@ Photos stay on this device in browser storage. The slideshow loads only the curr
 <div aria-live="polite" id="toast" role="status"></div>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="config.js"></script>
-<script src="cloud.js?v=upcoming-dates-1"></script>
-<script src="app.js?v=upcoming-dates-1"></script>
+<script src="cloud.js?v=waiting-on-1"></script>
+<script src="app.js?v=waiting-on-1"></script>
 </body>
 </html>
