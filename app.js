@@ -6301,6 +6301,7 @@ function normalizeTask(task = {}) {
     priority: task.priority || "normal",
     project: String(task.project || "").trim().replace(/\s+/g, " ").slice(0, 80),
     status,
+    followUpDate: status === "waiting" ? normalizeTaskFollowUpDate(task.followUpDate) : "",
     completed: status === "done",
     tags: normalizeTaskTags(task.tags),
     subtasks: normalizeTaskSubtasks(task.subtasks),
@@ -7507,6 +7508,7 @@ function createTask({
   status = "todo",
   details = "",
   dueDate = "",
+  followUpDate = "",
   tags = [],
   subtasks = [],
   recurrence = { type: "none", days: [] }
@@ -7527,6 +7529,7 @@ function createTask({
     priority,
     project,
     status: cleanStatus,
+    followUpDate,
     completed: cleanStatus === "done",
     tags,
     subtasks,
@@ -7562,6 +7565,7 @@ function updateTask(taskId, values) {
   task.status = ["todo", "in-progress", "waiting", "done"].includes(values.status)
     ? values.status
     : task.status;
+  task.followUpDate = task.status === "waiting" ? normalizeTaskFollowUpDate(values.followUpDate) : "";
   task.completed = task.status === "done";
   task.updatedAt = new Date().toISOString();
 
@@ -7580,6 +7584,8 @@ function openTaskModal(defaults = {}, source = null, taskId = null) {
   $("taskModalPriority").value = defaults.priority || "normal";
   $("taskModalStatus").value = defaults.status || (defaults.completed ? "done" : "todo");
   $("taskModalDueDate").value = defaults.dueDate || "";
+  $("taskModalFollowUpDate").value = defaults.followUpDate || "";
+  updateTaskFollowUpControls();
   $("taskModalProject").value = defaults.project || "";
   $("taskModalTags").value = normalizeTaskTags(defaults.tags).join(", ");
   taskDraftSubtasks = normalizeTaskSubtasks(defaults.subtasks).map((item) => ({
@@ -7618,9 +7624,39 @@ function closeTaskModal() {
 const TASK_STATUSES = [
   { key: "todo", label: "To Do" },
   { key: "in-progress", label: "In Progress" },
-  { key: "waiting", label: "Waiting" },
+  { key: "waiting", label: "Waiting On" },
   { key: "done", label: "Done" }
 ];
+
+function normalizeTaskFollowUpDate(value) {
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return "";
+  const date = new Date(value + "T00:00:00Z");
+  return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value ? value : "";
+}
+
+function getTaskActionDate(task) {
+  return task.status === "waiting" ? task.followUpDate || "" : task.dueDate || "";
+}
+
+function isTaskActionable(task, today = getLocalDateKey()) {
+  return !task.completed && (task.status !== "waiting" ||
+    Boolean(task.followUpDate && task.followUpDate <= today));
+}
+
+function updateTaskFollowUpControls() {
+  const waiting = $("taskModalStatus").value === "waiting";
+  $("taskModalFollowUpField").classList.toggle("hidden", !waiting);
+  $("taskModalFollowUpDate").disabled = !waiting;
+}
+
+function handleTaskStatusSelection(task, select) {
+  if (select.value === "waiting" && task.status !== "waiting") {
+    select.value = task.status;
+    openTaskModal({ ...task, status: "waiting" }, null, task.id);
+    return;
+  }
+  setTaskStatus(task, select.value);
+}
 
 function getTaskStatusLabel(status) {
   return TASK_STATUSES.find((item) => item.key === status)?.label || "To Do";
@@ -7702,6 +7738,7 @@ function ensureNextRecurringTask(task) {
 function setTaskStatus(task, status) {
   const nextStatus = TASK_STATUSES.some((item) => item.key === status) ? status : "todo";
   task.status = nextStatus;
+  if (nextStatus !== "waiting") task.followUpDate = "";
   task.completed = nextStatus === "done";
   task.updatedAt = new Date().toISOString();
   if (task.completed) ensureNextRecurringTask(task);
@@ -7720,6 +7757,14 @@ function formatTaskDate(dateString) {
 }
 
 function getDueDateInfo(task) {
+  if (task.status === "waiting") {
+    if (!task.followUpDate) return { className: "upcoming", label: "No follow-up date" };
+    const today = getLocalDateKey();
+    return {
+      className: task.followUpDate < today ? "overdue" : task.followUpDate === today ? "today" : "upcoming",
+      label: task.followUpDate === today ? "Follow up today" : `Follow up · ${formatTaskDate(task.followUpDate)}`
+    };
+  }
   if (!task.dueDate) return null;
 
   const due = new Date(`${task.dueDate}T00:00:00`);
@@ -7764,6 +7809,7 @@ function getVisibleTasks() {
     const matchesStatus =
       activeFilter === "all" ||
       (activeFilter === "open" && !task.completed) ||
+      (activeFilter === "waiting" && task.status === "waiting") ||
       (activeFilter === "done" && task.completed);
 
     const matchesWorkspace =
@@ -8039,7 +8085,7 @@ function buildTaskRow(task) {
     statusSelect.appendChild(option);
   });
   statusSelect.value = task.status;
-  statusSelect.addEventListener("change", () => setTaskStatus(task, statusSelect.value));
+  statusSelect.addEventListener("change", () => handleTaskStatusSelection(task, statusSelect));
   actions.appendChild(statusSelect);
 
   const editButton = document.createElement("button");
@@ -8141,7 +8187,7 @@ function buildKanbanTaskCard(task) {
     statusSelect.appendChild(option);
   });
   statusSelect.value = task.status;
-  statusSelect.addEventListener("change", () => setTaskStatus(task, statusSelect.value));
+  statusSelect.addEventListener("change", () => handleTaskStatusSelection(task, statusSelect));
 
   const edit = document.createElement("button");
   edit.type = "button";
@@ -8194,7 +8240,7 @@ function renderTaskOverview() {
   const today = getLocalDateKey();
   const open = tasks.filter((task) => !task.completed);
   const done = tasks.filter((task) => task.completed);
-  const dueToday = open.filter((task) => task.dueDate === today);
+  const dueToday = open.filter((task) => getTaskActionDate(task) === today);
   const urgent = open.filter((task) => task.priority === "urgent");
 
   if ($("taskOverviewOpen")) $("taskOverviewOpen").textContent = String(open.length);
@@ -8262,23 +8308,23 @@ function getDashboardTaskQueue(openTasks) {
   const todayKey = getLocalDateKey();
   const priorityRank = { urgent: 0, important: 1, normal: 2 };
 
-  return [...openTasks]
+  return openTasks.filter(task => isTaskActionable(task, todayKey))
     .sort((a, b) => {
-      const aToday = a.dueDate === todayKey ? 0 : 1;
-      const bToday = b.dueDate === todayKey ? 0 : 1;
+      const aToday = getTaskActionDate(a) === todayKey ? 0 : 1;
+      const bToday = getTaskActionDate(b) === todayKey ? 0 : 1;
       if (aToday !== bToday) return aToday - bToday;
 
-      const aOverdue = a.dueDate && a.dueDate < todayKey ? 0 : 1;
-      const bOverdue = b.dueDate && b.dueDate < todayKey ? 0 : 1;
+      const aOverdue = getTaskActionDate(a) && getTaskActionDate(a) < todayKey ? 0 : 1;
+      const bOverdue = getTaskActionDate(b) && getTaskActionDate(b) < todayKey ? 0 : 1;
       if (aOverdue !== bOverdue) return aOverdue - bOverdue;
 
       const priorityDifference =
         (priorityRank[a.priority] ?? 3) - (priorityRank[b.priority] ?? 3);
       if (priorityDifference) return priorityDifference;
 
-      if (a.dueDate && b.dueDate) return a.dueDate.localeCompare(b.dueDate);
-      if (a.dueDate) return -1;
-      if (b.dueDate) return 1;
+      if (getTaskActionDate(a) && getTaskActionDate(b)) return getTaskActionDate(a).localeCompare(getTaskActionDate(b));
+      if (getTaskActionDate(a)) return -1;
+      if (getTaskActionDate(b)) return 1;
       return String(b.updatedAt || b.createdAt || "").localeCompare(
         String(a.updatedAt || a.createdAt || "")
       );
@@ -8287,6 +8333,7 @@ function getDashboardTaskQueue(openTasks) {
 }
 
 function getDashboardTaskDueLabel(task) {
+  if (task.status === "waiting") return getDueDateInfo(task).label;
   if (!task.dueDate) return "";
   const today = getLocalDateKey();
   if (task.dueDate === today) return "Due today";
@@ -8300,9 +8347,9 @@ function renderDashboardTaskQueue(openTasks) {
 
   const queue = getDashboardTaskQueue(openTasks);
   const today = getLocalDateKey();
-  const todayCount = openTasks.filter((task) => task.dueDate === today).length;
+  const todayCount = openTasks.filter((task) => getTaskActionDate(task) === today).length;
   const overdueCount = openTasks.filter(
-    (task) => task.dueDate && task.dueDate < today
+    (task) => getTaskActionDate(task) && getTaskActionDate(task) < today
   ).length;
 
   $("dashboardTaskEyebrow").textContent =
@@ -8552,8 +8599,8 @@ function renderTabletDeadlines() {
   const end = new Date();
   end.setDate(end.getDate() + 7);
   const cutoff = getLocalDateKey(end);
-  const upcoming = tasks.filter(task => !task.completed && task.dueDate >= today && task.dueDate <= cutoff)
-    .sort((a, b) => a.dueDate.localeCompare(b.dueDate))
+  const upcoming = tasks.filter(task => !task.completed && getTaskActionDate(task) >= today && getTaskActionDate(task) <= cutoff)
+    .sort((a, b) => getTaskActionDate(a).localeCompare(getTaskActionDate(b)))
     .slice(0, 3);
   const list = card.querySelector(".tablet-deadline-list");
   list.replaceChildren();
@@ -8564,7 +8611,7 @@ function renderTabletDeadlines() {
     const title = document.createElement("span");
     title.textContent = task.text;
     const due = document.createElement("time");
-    due.dateTime = task.dueDate;
+    due.dateTime = getTaskActionDate(task);
     due.textContent = getDueDateInfo(task).label;
     row.append(title, due);
     row.addEventListener("click", () => openTaskModal(task, "tasks", task.id));
@@ -8580,8 +8627,18 @@ function createHomeTaskRow(task) {
   const title = document.createElement("span");
   title.textContent = task.text || "Untitled task";
   const due = document.createElement("time");
-  due.dateTime = task.dueDate;
-  due.textContent = new Date(`${task.dueDate}T00:00:00`).toLocaleDateString("en-PH", { weekday: "short", month: "short", day: "numeric" });
+  due.dateTime = getTaskActionDate(task);
+  due.textContent = new Date(`${getTaskActionDate(task)}T00:00:00`).toLocaleDateString("en-PH", { weekday: "short", month: "short", day: "numeric" });
+  if (task.status === "waiting") {
+    const edit = document.createElement("button");
+    edit.type = "button";
+    edit.textContent = "Follow up";
+    edit.addEventListener("click", () => openTaskModal(task, null, task.id));
+    const followUpRow = document.createElement("div");
+    followUpRow.className = "home-waiting-row";
+    followUpRow.append(edit, title, due);
+    return followUpRow;
+  }
   row.append(check, title, due);
   return row;
 }
@@ -8591,12 +8648,13 @@ function renderWindowsTasks(open, nextEvent) {
   if (!list) return;
   list.replaceChildren();
   const today = getLocalDateKey();
-  const queue = getDashboardTaskQueue(open.filter(task => task.dueDate === today)).slice(0, 2);
+  const queue = getDashboardTaskQueue(open.filter(task => getTaskActionDate(task) === today ||
+    (task.status === "waiting" && isTaskActionable(task, today)))).slice(0, 2);
   if (!queue.length) list.textContent = "No tasks due today.";
   list.append(...queue.map(createHomeTaskRow));
 
-  const upcoming = open.filter(task => task.dueDate > today)
-    .sort((a, b) => a.dueDate.localeCompare(b.dueDate))
+  const upcoming = open.filter(task => getTaskActionDate(task) > today)
+    .sort((a, b) => getTaskActionDate(a).localeCompare(getTaskActionDate(b)))
     .slice(0, 3);
   const upcomingList = $("homeUpcomingTasks");
   upcomingList.replaceChildren(...upcoming.map(createHomeTaskRow));
@@ -13373,9 +13431,9 @@ function getTaskReminderItems() {
   const leadDays = Number(reminderSettings.taskLeadDays) || 3;
 
   return tasks
-    .filter((task) => !task.completed && task.dueDate)
+    .filter((task) => !task.completed && getTaskActionDate(task))
     .map((task) => {
-      const days = daysFromToday(task.dueDate);
+      const days = daysFromToday(getTaskActionDate(task));
       if (days === null || days > leadDays) return null;
 
       let severity = "upcoming";
@@ -13393,12 +13451,12 @@ function getTaskReminderItems() {
       }
 
       return {
-        id: `task-${task.id}-${task.dueDate}`,
+        id: `task-${task.id}-${getTaskActionDate(task)}`,
         type: "task",
         severity,
-        title: task.text || "Untitled task",
-        meta: `${label} · ${formatReminderDate(task.dueDate)}`,
-        dateKey: task.dueDate,
+        title: (task.status === "waiting" ? "Follow up: " : "") + (task.text || "Untitled task"),
+        meta: `${label} · ${formatReminderDate(getTaskActionDate(task))}`,
+        dateKey: getTaskActionDate(task),
         workspace: task.workspace || "personal",
         entityId: task.id
       };
@@ -14635,22 +14693,22 @@ function getTodayPriorityTasks() {
   const rank = { urgent: 0, important: 1, normal: 2 };
 
   return tasks
-    .filter((task) => !task.completed)
+    .filter((task) => isTaskActionable(task, today))
     .sort((a, b) => {
-      const aOverdue = a.dueDate && a.dueDate < today ? 0 : 1;
-      const bOverdue = b.dueDate && b.dueDate < today ? 0 : 1;
+      const aOverdue = getTaskActionDate(a) && getTaskActionDate(a) < today ? 0 : 1;
+      const bOverdue = getTaskActionDate(b) && getTaskActionDate(b) < today ? 0 : 1;
       if (aOverdue !== bOverdue) return aOverdue - bOverdue;
 
-      const aToday = a.dueDate === today ? 0 : 1;
-      const bToday = b.dueDate === today ? 0 : 1;
+      const aToday = getTaskActionDate(a) === today ? 0 : 1;
+      const bToday = getTaskActionDate(b) === today ? 0 : 1;
       if (aToday !== bToday) return aToday - bToday;
 
       const priorityDiff = (rank[a.priority] ?? 3) - (rank[b.priority] ?? 3);
       if (priorityDiff) return priorityDiff;
 
-      if (a.dueDate && b.dueDate) return a.dueDate.localeCompare(b.dueDate);
-      if (a.dueDate) return -1;
-      if (b.dueDate) return 1;
+      if (getTaskActionDate(a) && getTaskActionDate(b)) return getTaskActionDate(a).localeCompare(getTaskActionDate(b));
+      if (getTaskActionDate(a)) return -1;
+      if (getTaskActionDate(b)) return 1;
 
       return String(b.updatedAt || b.createdAt || "")
         .localeCompare(String(a.updatedAt || a.createdAt || ""));
@@ -14781,9 +14839,9 @@ function renderTodayPlanner() {
     year: "numeric"
   });
 
-  const openTasks = tasks.filter((task) => !task.completed);
-  const overdue = openTasks.filter((task) => task.dueDate && task.dueDate < today);
-  const dueToday = openTasks.filter((task) => task.dueDate === today);
+  const openTasks = tasks.filter((task) => isTaskActionable(task, today));
+  const overdue = openTasks.filter((task) => getTaskActionDate(task) && getTaskActionDate(task) < today);
+  const dueToday = openTasks.filter((task) => getTaskActionDate(task) === today);
   const urgent = openTasks.filter((task) => task.priority === "urgent");
   const todayEvents = events.filter((eventItem) => eventItem.date === today);
 
@@ -14834,7 +14892,7 @@ function renderTodayPlanner() {
 
   const overdueVisible = [...overdue]
     .sort((a, b) => {
-      if (a.dueDate !== b.dueDate) return String(a.dueDate).localeCompare(String(b.dueDate));
+      if (getTaskActionDate(a) !== getTaskActionDate(b)) return String(getTaskActionDate(a)).localeCompare(String(getTaskActionDate(b)));
       return a.priority === "urgent" ? -1 : 1;
     })
     .slice(0, 6);
@@ -17649,6 +17707,8 @@ $("taskChecklistFileModal").addEventListener("pointerdown", (event) => {
   if (event.target === $("taskChecklistFileModal")) closeTaskChecklistFileModal();
 });
 
+$("taskModalStatus").addEventListener("change", updateTaskFollowUpControls);
+
 $("taskModalForm").addEventListener("submit", (event) => {
   event.preventDefault();
 
@@ -17663,6 +17723,13 @@ $("taskModalForm").addEventListener("submit", (event) => {
     ? null
     : tasks.find((task) => String(task.id) === String(editingTaskId));
 
+  if ($("taskModalStatus").value === "waiting" && existingTask?.status !== "waiting" &&
+      !normalizeTaskFollowUpDate($("taskModalFollowUpDate").value)) {
+    showToast("Choose a follow-up date for this task");
+    $("taskModalFollowUpDate").focus();
+    return;
+  }
+
   const values = {
     text: $("taskModalTitle").value,
     details: $("taskModalDetails").value,
@@ -17671,6 +17738,7 @@ $("taskModalForm").addEventListener("submit", (event) => {
     priority: $("taskModalPriority").value,
     project: $("taskModalProject").value,
     status: $("taskModalStatus").value,
+    followUpDate: $("taskModalFollowUpDate").value,
     tags: normalizeTaskTags($("taskModalTags").value),
     subtasks: normalizeTaskSubtasks(taskDraftSubtasks),
     recurrence: { type: recurrenceType, days: recurrenceDays }
@@ -18644,6 +18712,19 @@ initializeWindowsHome();
 initializeMemoryFrame();
 updateFullscreenUi();
 updateClock();
+let lastTaskPlannerDate = getLocalDateKey();
+function refreshTaskPlannerOnNewDay() {
+  const today = getLocalDateKey();
+  if (today === lastTaskPlannerDate) return;
+  lastTaskPlannerDate = today;
+  renderDashboard();
+  renderTodayPlanner();
+  renderTaskOverview();
+}
+setInterval(refreshTaskPlannerOnNewDay, 60000);
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden) refreshTaskPlannerOnNewDay();
+});
 setInterval(updateClock, 1000);
 renderAll();
 loadWeather();
