@@ -4366,6 +4366,91 @@ function getQuickCaptureRemainder(text) {
     .trim();
 }
 
+const QUICK_ADD_WEEKDAYS = ["sunday", "monday", "tuesday", "wednesday", "thursday", "friday", "saturday"];
+
+function parseQuickAdd(text, today = new Date()) {
+  const title = getQuickCaptureFirstLine(text);
+  const details = getQuickCaptureRemainder(text);
+  const match = title.match(/^(.+?)\s+((?:on\s+)?\d{4}-\d{2}-\d{2}|today|tomorrow|(?:(?:on|next)\s+)?(?:monday|tuesday|wednesday|thursday|friday|saturday|sunday))\.?$/i);
+  if (!match) return { title, details, dueDate: "", plainTitle: title };
+  const term = match[2].toLowerCase().replace(/^on\s+/, "");
+  let dueDate;
+  if (/^\d/.test(term)) {
+    dueDate = normalizeTaskFollowUpDate(term);
+  } else {
+    const day = new Date(today.getFullYear(), today.getMonth(), today.getDate(), 12);
+    let offset = 0;
+    if (term === "tomorrow") offset = 1;
+    else if (term !== "today") {
+      const wanted = QUICK_ADD_WEEKDAYS.indexOf(term.replace(/^next\s+/, ""));
+      offset = term.startsWith("next ")
+        ? 7 - ((day.getDay() + 6) % 7) + ((wanted + 6) % 7)
+        : (wanted - day.getDay() + 7) % 7;
+    }
+    day.setDate(day.getDate() + offset);
+    dueDate = getLocalDateKey(day);
+  }
+  return { title, details, dueDate, plainTitle: dueDate ? match[1].trim() : title };
+}
+
+const quickAddDrafts = new Map();
+
+function updateQuickAdd(textId, dateId, previewId, mode = "text") {
+  const text = $(textId).value;
+  const date = $(dateId);
+  let draft = quickAddDrafts.get(textId);
+  if (!draft || mode === "reset") draft = { manualDate: false, parsed: parseQuickAdd(text) };
+  else if (mode === "text") draft.parsed = parseQuickAdd(text);
+  if (mode === "date") draft.manualDate = true;
+  if (!draft.manualDate) date.value = draft.parsed.dueDate;
+  quickAddDrafts.set(textId, draft);
+  const preview = $(previewId);
+  preview.textContent = date.value
+    ? "Due " + new Date(date.value + "T12:00:00").toLocaleDateString("en-PH", {
+        weekday: "short", month: "short", day: "numeric", year: "numeric"
+      })
+    : "No due date";
+}
+
+function quickAddTaskFields(textId, dateId, workspaceId, priorityId, projectId) {
+  const raw = $(textId).value;
+  const parsed = quickAddDrafts.get(textId)?.parsed || parseQuickAdd(raw);
+  const dueDate = $(dateId).value;
+  return {
+    text: (dueDate ? parsed.plainTitle : parsed.title).slice(0, 180),
+    details: parsed.details,
+    dueDate,
+    workspace: $(workspaceId).value,
+    priority: $(priorityId).value,
+    project: projectId ? $(projectId).value : ""
+  };
+}
+
+function bindQuickAddForm(formId, textId, dateId, previewId, workspaceId, priorityId, detailsId, source) {
+  const reset = () => {
+    $(textId).value = "";
+    updateQuickAdd(textId, dateId, previewId, "reset");
+  };
+  const values = () => quickAddTaskFields(textId, dateId, workspaceId, priorityId);
+  $(textId).addEventListener("input", () => updateQuickAdd(textId, dateId, previewId));
+  $(dateId).addEventListener("input", () => updateQuickAdd(textId, dateId, previewId, "date"));
+  $(formId).addEventListener("submit", event => {
+    event.preventDefault();
+    const task = values();
+    if (!task.text) { $(textId).focus(); return; }
+    if (createTask(task)) {
+      reset();
+      showToast("Task saved");
+    }
+  });
+  $(detailsId).addEventListener("click", () => {
+    const task = values();
+    if (task.text) openTaskModal(task, source);
+    else $(textId).focus();
+  });
+  updateQuickAdd(textId, dateId, previewId, "reset");
+}
+
 function getQuickCaptureAutoTitle(text, fallback = "Untitled") {
   const firstLine = getQuickCaptureFirstLine(text);
   if (!firstLine) return fallback;
@@ -4392,7 +4477,7 @@ function setQuickCaptureDestination(destination) {
   const saveButton = $("saveQuickCaptureButton");
 
   const labels = {
-    task: "Save task",
+    task: "Save now",
     note: "Save note",
     event: "Save event",
     journal: "Save journal entry",
@@ -4418,6 +4503,7 @@ function setQuickCaptureDestination(destination) {
 
 function resetQuickCaptureForm() {
   $("quickCaptureForm").reset();
+  updateQuickAdd("quickCaptureText", "quickCaptureTaskDate", "quickCaptureTaskPreview", "reset");
   $("quickCaptureWorkspace").value = "personal";
   $("quickCapturePriority").value = "normal";
   $("quickCaptureProject").value = "";
@@ -4456,12 +4542,8 @@ async function saveQuickCapture() {
 
   if (quickCaptureDestination === "task") {
     const saved = createTask({
-      text: firstLine || text,
-      details: remainder,
-      dueDate: date,
-      workspace,
-      priority: $("quickCapturePriority").value,
-      project: $("quickCaptureProject").value,
+      ...quickAddTaskFields("quickCaptureText", "quickCaptureTaskDate", "quickCaptureWorkspace",
+        "quickCapturePriority", "quickCaptureProject"),
       status: "todo",
       tags: ["quick-capture"],
       subtasks: [],
@@ -17570,6 +17652,18 @@ document.querySelectorAll("[data-capture-destination]").forEach((button) => {
   });
 });
 
+$("quickCaptureText").addEventListener("input", () =>
+  updateQuickAdd("quickCaptureText", "quickCaptureTaskDate", "quickCaptureTaskPreview"));
+$("quickCaptureTaskDate").addEventListener("input", () =>
+  updateQuickAdd("quickCaptureText", "quickCaptureTaskDate", "quickCaptureTaskPreview", "date"));
+$("quickCaptureTaskDetails").addEventListener("click", () => {
+  const values = quickAddTaskFields("quickCaptureText", "quickCaptureTaskDate", "quickCaptureWorkspace",
+    "quickCapturePriority", "quickCaptureProject");
+  if (!values.text) { $("quickCaptureText").focus(); return; }
+  closeQuickCapture();
+  openTaskModal({ ...values, tags: ["quick-capture"] }, "quick-capture");
+});
+
 $("quickCaptureForm").addEventListener("submit", async (event) => {
   event.preventDefault();
   $("saveQuickCaptureButton").disabled = true;
@@ -17648,37 +17742,10 @@ document.addEventListener("keydown", (event) => {
   }
 });
 
-$("quickTaskForm").addEventListener("submit", (event) => {
-  event.preventDefault();
-
-  const text = $("quickTaskInput").value.trim();
-  if (!text) {
-    $("quickTaskInput").focus();
-    return;
-  }
-
-  openTaskModal({
-    text,
-    workspace: $("quickTaskWorkspace").value,
-    priority: $("quickTaskPriority").value
-  }, "quick");
-});
-
-$("taskForm").addEventListener("submit", (event) => {
-  event.preventDefault();
-
-  const text = $("taskInput").value.trim();
-  if (!text) {
-    $("taskInput").focus();
-    return;
-  }
-
-  openTaskModal({
-    text,
-    workspace: $("taskWorkspace").value,
-    priority: $("taskPriority").value
-  }, "tasks");
-});
+bindQuickAddForm("quickTaskForm", "quickTaskInput", "quickTaskDate", "quickTaskPreview",
+  "quickTaskWorkspace", "quickTaskPriority", "quickTaskDetails", "quick");
+bindQuickAddForm("taskForm", "taskInput", "taskQuickDate", "taskQuickPreview",
+  "taskWorkspace", "taskPriority", "taskQuickDetails", "tasks");
 
 document.querySelectorAll("[data-template-task]").forEach((button) => {
   button.addEventListener("click", () => {
@@ -17753,10 +17820,12 @@ $("taskModalForm").addEventListener("submit", (event) => {
 
   if (!wasEditing && pendingTaskSource === "quick") {
     $("quickTaskInput").value = "";
+    updateQuickAdd("quickTaskInput", "quickTaskDate", "quickTaskPreview", "reset");
   }
 
   if (!wasEditing && pendingTaskSource === "tasks") {
     $("taskInput").value = "";
+    updateQuickAdd("taskInput", "taskQuickDate", "taskQuickPreview", "reset");
   }
 
   if (!wasEditing && pendingTaskSource === "project") {
