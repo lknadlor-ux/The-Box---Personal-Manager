@@ -72,11 +72,16 @@
     })();
   </script>
 <link href="manifest.json" rel="manifest"/>
-<link href="style.css?v=workspace-sync-status-1" rel="stylesheet"/>
+<link href="style.css?v=quick-add-1" rel="stylesheet"/>
 <style>
 .workspace-sync-group { display: inline-flex; align-items: center; gap: 6px; flex: none; }
 #workspaceSyncStatus { color: var(--text); font-size: .75rem; white-space: nowrap; }
 .workspace-sync-compact { display: none; }
+.quick-add-line { grid-column: 1 / -1; display: flex; align-items: end; gap: .65rem; flex-wrap: wrap; }
+.quick-add-line label { display: grid; gap: .2rem; min-width: 0; }
+.quick-add-line label span { font-size: .8rem; }
+.quick-add-actions, .quick-capture-actions > div { display: flex; gap: .4rem; flex-wrap: wrap; }
+#quickCaptureTaskDetails.hidden { display: none; }
 html.phone-ui .workspace-sync-group { position: relative; }
 html.phone-ui .workspace-sync-group #workspaceRefresh { padding-bottom: 11px; }
 html.phone-ui #workspaceSyncStatus {
@@ -423,7 +428,15 @@ Dark mode uses the Crimson Nebula background. Light mode keeps the clean light s
 <option value="important">Important</option>
 <option value="urgent">Urgent</option>
 </select>
-<button class="primary-button" type="submit">Continue</button>
+<div class="quick-add-line">
+<label><span id="quickTaskPreview" aria-live="polite">No due date</span>
+<input id="quickTaskDate" aria-label="Quick Add due date" type="date"/>
+</label>
+<div class="quick-add-actions">
+<button class="secondary-button" id="quickTaskDetails" type="button">Add details</button>
+<button class="primary-button" type="submit">Save now</button>
+</div>
+</div>
 </form>
 </div>
 </section>
@@ -601,7 +614,7 @@ Dark mode uses the Crimson Nebula background. Light mode keeps the clean light s
 <small>QUICK ADD</small>
 <strong>Capture a task</strong>
 </div>
-<span>Details, due dates, subtasks, files, tags, and recurrence are added in the next step.</span>
+<span>Try “Follow up with MeedPharma Friday,” review the date, then save.</span>
 </div>
 <form class="full-form task-quick-form" id="taskForm">
 <input id="taskInput" placeholder="What needs to be done?" type="text"/>
@@ -616,7 +629,15 @@ Dark mode uses the Crimson Nebula background. Light mode keeps the clean light s
 <option value="important">Important</option>
 <option value="urgent">Urgent</option>
 </select>
-<button class="primary-button" type="submit">Add details</button>
+<div class="quick-add-line">
+<label><span id="taskQuickPreview" aria-live="polite">No due date</span>
+<input id="taskQuickDate" aria-label="Quick Add due date" type="date"/>
+</label>
+<div class="quick-add-actions">
+<button class="secondary-button" id="taskQuickDetails" type="button">Add details</button>
+<button class="primary-button" type="submit">Save now</button>
+</div>
+</div>
 </form>
 </section>
 <section class="task-workspace-panel">
@@ -3704,7 +3725,7 @@ Photos stay on this device in browser storage. The slideshow loads only the curr
 <form id="quickCaptureForm">
 <label class="quick-capture-input-field">
 <span>What do you want to remember?</span>
-<textarea id="quickCaptureText" maxlength="20000" placeholder="Type a task, note, event, journal thought, or plan..." spellcheck="true"></textarea>
+<textarea id="quickCaptureText" maxlength="20000" placeholder="Try: Follow up with MeedPharma Friday" spellcheck="true"></textarea>
 </label>
 <div aria-label="Save as" class="quick-capture-destinations" role="group">
 <button aria-pressed="true" class="quick-capture-destination active" data-capture-destination="task" type="button">
@@ -3752,7 +3773,12 @@ Photos stay on this device in browser storage. The slideshow loads only the curr
 <datalist id="quickCaptureProjectSuggestions"></datalist>
 </label>
 </div>
-<div class="quick-capture-option-group" data-capture-for="task event journal ourspace">
+<div class="quick-capture-option-group" data-capture-for="task">
+<label><span id="quickCaptureTaskPreview" aria-live="polite">No due date</span>
+<input id="quickCaptureTaskDate" aria-label="Task due date" type="date"/>
+</label>
+</div>
+<div class="quick-capture-option-group hidden" data-capture-for="event journal ourspace">
 <label>
 <span id="quickCaptureDateLabel">Due date <small>Optional</small></span>
 <input id="quickCaptureDate" type="date"/>
@@ -3792,7 +3818,8 @@ Photos stay on this device in browser storage. The slideshow loads only the curr
 <span class="quick-capture-shortcut">Ctrl/⌘ + Shift + Space</span>
 <div>
 <button class="secondary-button" id="cancelQuickCaptureButton" type="button">Cancel</button>
-<button class="primary-button" id="saveQuickCaptureButton" type="submit">Save task</button>
+<button class="secondary-button" data-capture-for="task" id="quickCaptureTaskDetails" type="button">Add details</button>
+<button class="primary-button" id="saveQuickCaptureButton" type="submit">Save now</button>
 </div>
 </footer>
 </form>
@@ -3848,7 +3875,7 @@ Photos stay on this device in browser storage. The slideshow loads only the curr
 <div aria-live="polite" id="toast" role="status"></div>
 <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
 <script src="config.js"></script>
-<script src="cloud.js?v=workspace-sync-status-1"></script>
-<script src="app.js?v=workspace-sync-status-1"></script>
+<script src="cloud.js?v=quick-add-1"></script>
+<script src="app.js?v=quick-add-1"></script>
 </body>
 </html>
